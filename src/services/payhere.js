@@ -14,7 +14,7 @@ function checkout(order, user) {
     fields: {
       merchant_id: merchantId, return_url: `${client}/orders?payment=return`,
       cancel_url: `${client}/orders?payment=cancel`, notify_url: `${api}/api/orders/payhere/notify`,
-      order_id: orderId, items: `ECSTORE order ${orderId}`, currency: 'LKR', amount,
+      order_id: orderId, items: `KCSTORE order ${orderId}`, currency: 'LKR', amount,
       hash: md5(merchantId + orderId + amount + 'LKR' + md5(process.env.PAYHERE_MERCHANT_SECRET)),
       first_name: firstName, last_name: lastName.join(' ') || firstName, email: user.email,
       phone: order.address.phone, address: order.address.street, city: order.address.city, country: order.address.country,

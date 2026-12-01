@@ -5,7 +5,7 @@ const { cloudinary, assertCloudinaryConfigured } = require('../config/cloudinary
 const storage = new CloudinaryStorage({
   cloudinary: cloudinary,
   params: (req, file) => {
-    const folder = file.fieldname === 'receipt' ? 'ecstore-receipts' : 'ecstore-products';
+    const folder = file.fieldname === 'receipt' ? 'KCSTORE-receipts' : 'KCSTORE-products';
     return {
       folder,
       allowed_formats: ['jpg', 'png', 'jpeg'],

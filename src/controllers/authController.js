@@ -63,7 +63,7 @@ exports.signup = async (req, res) => {
     const hashed = await bcrypt.hash(password, 10);
     const verificationToken = createToken();
     const user = await User.create({ name, email, password: hashed, emailVerified: false, verificationTokenHash: hashToken(verificationToken), verificationExpires: new Date(Date.now() + 24 * 60 * 60 * 1000) });
-    try { await sendAuthEmail(user.email, 'Verify your ECSTORE email', '/verify-email', verificationToken); }
+    try { await sendAuthEmail(user.email, 'Verify your KCSTORE email', '/verify-email', verificationToken); }
     catch (error) { console.error('Verification email failed:', error.message); }
     res.status(201).json({ message: 'Account created. Please check your email to verify your account. You can request a new link on the login page.' });
   } catch (err) {
@@ -130,7 +130,7 @@ exports.forgotPassword = async (req, res) => {
       user.resetTokenHash = hashToken(token);
       user.resetExpires = new Date(Date.now() + 30 * 60 * 1000);
       await user.save();
-      try { await sendAuthEmail(email, 'Reset your ECSTORE password', '/reset-password', token); }
+      try { await sendAuthEmail(email, 'Reset your KCSTORE password', '/reset-password', token); }
       catch (error) { console.error('Password reset email failed:', error.message); }
     }
     return res.json({ message });
@@ -171,7 +171,7 @@ exports.resendVerification = async (req, res) => {
       user.verificationTokenHash = hashToken(token);
       user.verificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
       await user.save();
-      try { await sendAuthEmail(user.email, 'Verify your ECSTORE email', '/verify-email', token); }
+      try { await sendAuthEmail(user.email, 'Verify your KCSTORE email', '/verify-email', token); }
       catch (error) { console.error('Verification email failed:', error.message); }
     }
     return res.json({ message });

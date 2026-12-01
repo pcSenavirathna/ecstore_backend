@@ -30,7 +30,7 @@ app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 app.use(createRateLimiter({ limit: 300 }));
 
 app.get('/', (_req, res) => {
-  res.json({ message: 'ECSTORE API is running' });
+  res.json({ message: 'KCSTORE API is running' });
 });
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
