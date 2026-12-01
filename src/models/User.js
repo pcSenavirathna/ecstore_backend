@@ -4,6 +4,12 @@ const userSchema = new mongoose.Schema({
 	name: { type: String, required: true },
 	email: { type: String, required: true, unique: true, lowercase: true, trim: true },
 	password: { type: String },
+	emailVerified: { type: Boolean, default: true },
+	verificationTokenHash: { type: String, select: false },
+	verificationExpires: { type: Date, select: false },
+	resetTokenHash: { type: String, select: false },
+	resetExpires: { type: Date, select: false },
+	tokenVersion: { type: Number, default: 0 },
 	mobile: { type: String, trim: true, default: '' },
 	role: { type: String, default: 'user' },
 	wishlist: [

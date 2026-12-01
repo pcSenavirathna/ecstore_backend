@@ -5,6 +5,8 @@ const Coupon = require('../models/Coupon');
 const { cloudinary } = require('../config/cloudinary');
 const mongoose = require('mongoose');
 const { findUsableCoupon } = require('../routes/coupons');
+const payhere = require('../services/payhere');
+const { sendOrderEmail } = require('../services/orderEmail');
 
 const parseMaybeJson = (value) => {
   if (value == null) {
@@ -52,9 +54,10 @@ exports.createOrder = async (req, res) => {
       ? rawAddress
       : null;
     // Validate required fields
-    if (!items.length || !address || !['cod', 'bank'].includes(paymentMethod)) {
+    if (!items.length || !address || !['cod', 'bank', 'payhere'].includes(paymentMethod)) {
       return res.status(400).json({ message: 'Missing required order information' });
     }
+    if (paymentMethod === 'payhere' && !payhere.configured()) return res.status(503).json({ message: 'Online payment is not configured yet. Please choose another payment method.' });
     const requiredAddressFields = ['name', 'phone', 'street', 'city', 'province', 'country', 'zipCode'];
     if (requiredAddressFields.some((field) => !String(address[field] || '').trim())) {
       return res.status(400).json({ message: 'A complete delivery address is required' });
@@ -77,7 +80,7 @@ exports.createOrder = async (req, res) => {
 			  return res.status(400).json({ message: 'Invalid product in order items' });
 		  }
 
-		  if (!Number.isFinite(quantity) || quantity <= 0) {
+		  if (!Number.isSafeInteger(quantity) || quantity <= 0) {
 			  return res.status(400).json({ message: 'Invalid item quantity in order items' });
 		  }
 
@@ -184,14 +187,37 @@ exports.createOrder = async (req, res) => {
 		throw saveError;
 	}
 
+    const user = paymentMethod === 'payhere' ? await User.findById(userId).select('email') : null;
+    await sendOrderEmail(newOrder, 'Order received', 'We have received your order.');
     res.status(201).json({
       message: 'Order created successfully',
       order: newOrder,
       orderId: newOrder._id,
+      ...(user && { payment: payhere.checkout(newOrder, user) }),
     });
   } catch (error) {
     console.error('Error creating order:', error);
     res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'Server error' });
+  }
+};
+
+exports.payhereNotify = async (req, res) => {
+  try {
+    const data = req.body;
+    if (!payhere.verifyNotification(data) || !mongoose.Types.ObjectId.isValid(data.order_id)) return res.sendStatus(400);
+    const order = await Order.findById(data.order_id);
+    if (!order || order.paymentMethod !== 'payhere' || data.payhere_currency !== 'LKR' || Number(data.payhere_amount) !== Number(order.orderSummary.total)) return res.sendStatus(400);
+    if (data.status_code === '2') {
+      const updated = await Order.findOneAndUpdate({ _id: order._id, paymentStatus: { $ne: 'verified' } },
+        { $set: { paymentStatus: 'verified', payherePaymentId: String(data.payment_id || '') } }, { new: true });
+      if (updated) await sendOrderEmail(updated, 'Payment confirmed', 'Your online payment has been confirmed.');
+    } else if (['-1', '-2', '-3'].includes(data.status_code)) {
+      await Order.updateOne({ _id: order._id, paymentStatus: 'pending' }, { $set: { paymentStatus: 'failed' } });
+    }
+    return res.sendStatus(200);
+  } catch (error) {
+    console.error('PayHere notification failed:', error);
+    return res.sendStatus(500);
   }
 };
 
@@ -396,8 +422,19 @@ exports.updateOrderStatus = async (req, res) => {
     const validPayments = ['pending', 'verified', 'failed'];
     if (orderStatus && !validStatuses.includes(orderStatus)) return res.status(400).json({ message: 'Invalid order status' });
     if (paymentStatus && !validPayments.includes(paymentStatus)) return res.status(400).json({ message: 'Invalid payment status' });
+    if (order.orderStatus === 'cancelled' && orderStatus && orderStatus !== 'cancelled') return res.status(400).json({ message: 'Cancelled orders cannot be reopened' });
+    if (order.paymentMethod === 'payhere' && orderStatus === 'cancelled' && order.paymentStatus === 'pending') return res.status(400).json({ message: 'Wait for the PayHere payment result before cancelling this order' });
+    if (order.paymentMethod === 'payhere' && paymentStatus && paymentStatus !== order.paymentStatus) return res.status(400).json({ message: 'PayHere payment status is updated by the payment notification' });
+    if (order.paymentMethod === 'payhere' && ['confirmed', 'shipped', 'delivered'].includes(orderStatus) && order.paymentStatus !== 'verified') return res.status(400).json({ message: 'Online payment must be verified before fulfilling the order' });
+    const previousStatus = order.orderStatus;
+    const previousPayment = order.paymentStatus;
+    if (tracking?.trackingUrl) {
+      try { if (!['http:', 'https:'].includes(new URL(tracking.trackingUrl).protocol)) throw new Error(); }
+      catch { return res.status(400).json({ message: 'Enter a valid tracking URL' }); }
+    }
     if (orderStatus === 'cancelled') await restoreStock(order);
     if (orderStatus) order.orderStatus = orderStatus;
+    if (orderStatus === 'delivered' && previousStatus !== 'delivered') order.deliveredAt = new Date();
     if (paymentStatus) order.paymentStatus = paymentStatus;
     if (tracking && typeof tracking === 'object') {
       order.tracking = {
@@ -408,6 +445,8 @@ exports.updateOrderStatus = async (req, res) => {
     }
     await order.save();
 
+    if (previousPayment !== order.paymentStatus && order.paymentStatus === 'verified') await sendOrderEmail(order, 'Payment confirmed', 'Your payment has been confirmed.');
+    if (previousStatus !== order.orderStatus && ['shipped', 'delivered'].includes(order.orderStatus)) await sendOrderEmail(order, `Order ${order.orderStatus}`, `Your order is ${order.orderStatus}.${order.tracking?.trackingNumber ? ` Tracking: ${order.tracking.courier} ${order.tracking.trackingNumber}` : ''}`);
     res.status(200).json({
       message: 'Order updated successfully',
       order,
@@ -423,6 +462,7 @@ exports.cancelOrder = async (req, res) => {
     const order = await Order.findOne({ _id: req.params.orderId, userId: req.userId });
     if (!order) return res.status(404).json({ message: 'Order not found' });
     if (!['pending', 'confirmed'].includes(order.orderStatus)) return res.status(400).json({ message: 'Only pending or confirmed orders can be cancelled' });
+    if (order.paymentMethod === 'payhere' && order.paymentStatus !== 'failed') return res.status(400).json({ message: 'Please contact the store to cancel an online payment order' });
     order.orderStatus = 'cancelled';
     order.cancellationReason = String(req.body.reason || '').trim().slice(0, 500);
     await restoreStock(order);
@@ -436,7 +476,8 @@ exports.requestReturn = async (req, res) => {
     const order = await Order.findOne({ _id: req.params.orderId, userId: req.userId });
     if (!order) return res.status(404).json({ message: 'Order not found' });
     if (order.orderStatus !== 'delivered') return res.status(400).json({ message: 'Returns can be requested after delivery' });
-    const deliveredAt = order.updatedAt || order.createdAt;
+    if (order.returnRequest?.status) return res.status(400).json({ message: 'A return has already been requested for this order' });
+    const deliveredAt = order.deliveredAt || order.updatedAt || order.createdAt;
     if (Date.now() - new Date(deliveredAt).getTime() > 7 * 24 * 60 * 60 * 1000) return res.status(400).json({ message: 'Return window has expired' });
     const reason = String(req.body.reason || '').trim();
     if (reason.length < 5) return res.status(400).json({ message: 'Please provide a return reason' });
@@ -444,6 +485,21 @@ exports.requestReturn = async (req, res) => {
     await order.save();
     return res.status(201).json({ message: 'Return request submitted', order });
   } catch (error) { return res.status(500).json({ message: 'Unable to submit return request' }); }
+};
+
+exports.updateReturnStatus = async (req, res) => {
+  try {
+    if (!await isAdminUser(req.userId)) return res.status(403).json({ message: 'Admin access required' });
+    const order = await Order.findById(req.params.orderId);
+    if (!order?.returnRequest?.status) return res.status(404).json({ message: 'Return request not found' });
+    const transitions = { requested: ['approved', 'rejected'], approved: ['received'], received: ['refunded'] };
+    const status = String(req.body.status || '');
+    if (!transitions[order.returnRequest.status]?.includes(status)) return res.status(400).json({ message: 'Invalid return status transition' });
+    order.returnRequest.status = status;
+    await order.save();
+    await sendOrderEmail(order, 'Return updated', `Your return request is ${status}.`);
+    return res.json({ message: 'Return updated', order });
+  } catch (error) { return res.status(500).json({ message: 'Unable to update return request' }); }
 };
 
 exports.reorderOrder = async (req, res) => {

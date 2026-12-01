@@ -15,12 +15,20 @@ const {
 	getWishlist,
 	addWishlistItem,
 	removeWishlistItem,
+	forgotPassword,
+	resetPassword,
+	verifyEmail,
+	resendVerification,
 } = require('../controllers/authController');
 const authMiddleware = require('../middlewares/auth');
 
 router.post('/signup', signup);
 router.post('/login', login);
 router.post('/google', googleAuth);
+router.post('/forgot-password', forgotPassword);
+router.post('/reset-password', resetPassword);
+router.post('/verify-email', verifyEmail);
+router.post('/resend-verification', resendVerification);
 router.get('/me', authMiddleware, getMe);
 router.get('/wishlist', authMiddleware, getWishlist);
 router.post('/wishlist/:productId', authMiddleware, addWishlistItem);

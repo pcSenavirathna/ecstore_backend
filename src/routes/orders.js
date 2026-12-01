@@ -11,9 +11,13 @@ const {
   cancelOrder,
   requestReturn,
   reorderOrder,
+  payhereNotify,
+  updateReturnStatus,
 } = require('../controllers/ordersController');
 const authMiddleware = require('../middlewares/auth');
 const { upload } = require('../middlewares/upload');
+
+router.post('/payhere/notify', payhereNotify);
 
 // Create a new order (protected - with optional file upload for bank receipt)
 router.post('/', authMiddleware, upload.single('receipt'), createOrder);
@@ -34,6 +38,7 @@ router.put('/:orderId/receipt', authMiddleware, upload.single('receipt'), update
 router.post('/:orderId/items/:productId/feedback', authMiddleware, addOrderItemFeedback);
 router.post('/:orderId/cancel', authMiddleware, cancelOrder);
 router.post('/:orderId/return-request', authMiddleware, requestReturn);
+router.put('/:orderId/return-request', authMiddleware, updateReturnStatus);
 router.post('/:orderId/reorder', authMiddleware, reorderOrder);
 
 // Update order status (protected)

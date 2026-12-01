@@ -30,7 +30,7 @@ const orderSchema = new mongoose.Schema({
   },
   paymentMethod: {
     type: String,
-    enum: ['cod', 'bank'],
+    enum: ['cod', 'bank', 'payhere'],
     required: true
   },
   bankTransferReceipt: {
@@ -63,6 +63,8 @@ const orderSchema = new mongoose.Schema({
     trackingNumber: { type: String, default: '' },
     trackingUrl: { type: String, default: '' },
   },
+  payherePaymentId: { type: String, default: '' },
+  deliveredAt: Date,
   cancellationReason: { type: String, default: '' },
   returnRequest: {
     requestedAt: Date,
