@@ -2,6 +2,9 @@ FROM node:22-alpine
 
 WORKDIR /app
 
+# Coolify runs its configured HTTP health check inside this image.
+RUN apk add --no-cache curl
+
 COPY package*.json ./
 RUN npm ci --omit=dev
 
